@@ -7,12 +7,16 @@ import fnb.oms_usermanagement.dto.RegisterResponse;
 import fnb.oms_usermanagement.entity.Role;
 import fnb.oms_usermanagement.entity.User;
 import fnb.oms_usermanagement.entity.UserCredentials;
+import fnb.oms_usermanagement.exception.EmailAlreadyRegisteredException;
+import fnb.oms_usermanagement.exception.InvalidCredentialsException;
+import fnb.oms_usermanagement.exception.PasswordMismatchException;
 import fnb.oms_usermanagement.repository.UserCredentialsRepository;
 import fnb.oms_usermanagement.repository.UserRepository;
 import fnb.oms_usermanagement.service.AuthService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -22,17 +26,20 @@ public class AuthServiceImpl implements AuthService {
     private final UserCredentialsRepository userCredentialsRepository;
     private final PasswordEncoder passwordEncoder;
 
+    // One transaction for both inserts: if saving the credentials fails, the user row is rolled back
+    // too, instead of leaving an account with no password whose email can never register again
     @Override
+    @Transactional
     public RegisterResponse register(RegisterRequest request) {
 
         // 1. Check if email already exists
         if (userRepository.existsByEmail(request.getEmail())) {
-            throw new RuntimeException("Email already registered.");
+            throw new EmailAlreadyRegisteredException("Email already registered.");
         }
 
         // 2. Check passwords match
         if (!request.getPassword().equals(request.getConfirmPassword())) {
-            throw new RuntimeException("Passwords do not match.");
+            throw new PasswordMismatchException("Passwords do not match.");
         }
 
         // 3. Create and save User
@@ -69,16 +76,16 @@ public class AuthServiceImpl implements AuthService {
 
         // 1. Find user by email
         User user = userRepository.findByEmail(request.getEmail())
-                .orElseThrow(() -> new RuntimeException("Invalid email or password."));
+                .orElseThrow(() -> new InvalidCredentialsException("Invalid email or password."));
 
         // 2. Find credentials
         UserCredentials credentials = userCredentialsRepository
                 .findByUserCustomerId(user.getCustomerId())
-                .orElseThrow(() -> new RuntimeException("Invalid email or password."));
+                .orElseThrow(() -> new InvalidCredentialsException("Invalid email or password."));
 
         // 3. Verify password
         if (!passwordEncoder.matches(request.getPassword(), credentials.getPasswordHash())) {
-            throw new RuntimeException("Invalid email or password.");
+            throw new InvalidCredentialsException("Invalid email or password.");
         }
 
         // 4. Return response
